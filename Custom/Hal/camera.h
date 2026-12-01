@@ -200,6 +200,11 @@ typedef struct {
 } camera_t;
 
 int camera_register(void);
+#if EDGEZ_DEVICE_DRIVER
+/* Dedicated profile: register without powering sensor; explicit capture lifetime. */
+int camera_edgez_power_on(void);
+int camera_edgez_power_off(void);
+#endif
 int camera_deinit_but_not_unregister(void);
 void camera_free_unshared_buffer(uint8_t *buffer);
 int camera_unregister(void);

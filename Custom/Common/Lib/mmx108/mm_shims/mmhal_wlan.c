@@ -299,6 +299,9 @@ void mmhal_wlan_init(void)
 
 void mmhal_wlan_deinit(void)
 {
+#if EDGEZ_DEVICE_DRIVER
+    HAL_GPIO_WritePin(MM_HALOW_RESET_GPIO_Port, MM_HALOW_RESET_Pin, GPIO_PIN_RESET);
+#endif
     if (dma_semb_handle != NULL) {
         mmosal_semb_delete(dma_semb_handle);
         dma_semb_handle = NULL;

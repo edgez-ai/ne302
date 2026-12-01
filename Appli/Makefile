@@ -1,3 +1,4 @@
+.DEFAULT_GOAL := all
 ######################################
 # App Makefile
 ######################################
@@ -29,7 +30,8 @@ HALOW_SDK ?= mmx108_2_13_1
 HALOW_CHIP ?= mm8108
 BUILD_DIR = build
 
-HALOW_CONFIG_KEY := $(HALOW_SDK):$(HALOW_CHIP)
+EDGEZ_DEVICE_DRIVER ?= 0
+HALOW_CONFIG_KEY := $(HALOW_SDK):$(HALOW_CHIP):$(EDGEZ_DEVICE_DRIVER)
 ifneq ($(shell cat $(BUILD_DIR)/.halow_config 2>/dev/null),$(HALOW_CONFIG_KEY))
 $(shell rm -rf $(BUILD_DIR) 2>/dev/null)
 $(shell mkdir -p $(BUILD_DIR) 2>/dev/null)
@@ -927,6 +929,16 @@ LDFLAGS += -Wl,--start-group $(LIBS) -Wl,--end-group
 # = git revert the 4.1.1 port commit (restores SDK tree + Custom/Hal + this line).
 include ../Custom/Common/Lib/SiliconLabs_SDK_4_1_1/silabs_sdk.mk
 include ../Custom/Common/Lib/mmx108/mmx108.mk
+
+# Opt-in STM32 port of device-driver camera/LwM2M/timed WNM.
+ifeq ($(EDGEZ_DEVICE_DRIVER),1)
+include ../Custom/Common/Lib/wakaama/examples/device/ports/stm32n6/ne302.mk
+# Rebuild the selected archive with the WNM restore fix before linking.
+EDGEZ_MORSE_LIB = ../Custom/Common/Lib/$(HALOW_SDK)/libmorse.a
+$(EDGEZ_MORSE_LIB): ../Custom/Common/Lib/$(HALOW_SDK)/morselib/src/umac/wnm_sleep/umac_wnm_sleep.c
+	$(MAKE) -C ../Custom/Common/Lib/$(HALOW_SDK) TOOLCHAIN_BASE="$(patsubst %gcc,%,$(CC))"
+$(BUILD_DIR)/$(TARGET).elf: $(EDGEZ_MORSE_LIB)
+endif
 
 ######################################
 # Build Targets

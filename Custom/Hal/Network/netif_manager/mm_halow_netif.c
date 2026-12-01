@@ -9,6 +9,10 @@
 #include "halow_platform_mac.h"
 #include "json_config_mgr.h"
 
+#ifndef EDGEZ_DEVICE_DRIVER
+#define EDGEZ_DEVICE_DRIVER 0
+#endif
+
 #if NETIF_WIFI_HALOW_IS_ENABLE
 
 #include "stm32n6xx_hal.h"
@@ -29,6 +33,10 @@
 #include "os.h"
 #include "eloop.h"
 #include "lwip/netif.h"
+#if EDGEZ_DEVICE_DRIVER
+#include "lwip/tcpip.h"
+#include <errno.h>
+#endif
 #include "mm_mbedtls_port.h"
 
 #if !defined(MMHAL_WLAN_USE_SOFT_SPI)
@@ -81,7 +89,7 @@ static netif_config_t halow_netif_cfg = {
     .halow_cfg = {
         .country_code = NETIF_WIFI_HALOW_DEFAULT_COUNTRY,
         .tx_power_dbm = NETIF_WIFI_HALOW_DEFAULT_TX_PWR,
-        .ps_mode = 0,
+        .ps_mode = EDGEZ_DEVICE_DRIVER ? 1 : 0,
         .pmf_mode = 0,
         .scan_dwell_ms = NETIF_WIFI_HALOW_DEFAULT_SCAN_DWELL,
         .ndp_probe_enabled = 0,
@@ -107,6 +115,9 @@ static uint8_t halow_mmwlan_booted = 0;
 /** Set after mmwlan_init(); cleared by mmwlan_deinit(). */
 static uint8_t halow_mmwlan_inited = 0;
 static osMutexId_t halow_mutex = NULL;
+#if EDGEZ_DEVICE_DRIVER
+static struct netif *wnm_netif;
+#endif
 static struct mmosal_semb *halow_link_sem = NULL;
 
 static wireless_scan_result_t halow_storage_scan_result = {0};
@@ -384,6 +395,9 @@ static mm_halow_dpp_evt_t halow_dpp_deferred_evt;
 /** @return 1 if rejected (DPP active); caller holds halow_mutex and should return -1. */
 static int halow_dpp_reject_if_active_locked(void)
 {
+#if EDGEZ_DEVICE_DRIVER
+    if (wnm_netif) return 1;
+#endif
 #if !defined(MMWLAN_DPP_DISABLED) || !MMWLAN_DPP_DISABLED
     if (halow_dpp_active) {
         LOG_DRV_ERROR("HaLow: not supported during DPP (ifconfig hw dpp_stop first)");
@@ -924,12 +938,12 @@ static int halow_mmwlan_boot_locked(void)
         return -1;
     }
 
-    (void)mmwlan_set_power_save_mode(halow_netif_cfg.halow_cfg.ps_mode ? MMWLAN_PS_ENABLED : MMWLAN_PS_DISABLED);
+    (void)mmwlan_set_power_save_mode((EDGEZ_DEVICE_DRIVER || halow_netif_cfg.halow_cfg.ps_mode) ? MMWLAN_PS_ENABLED : MMWLAN_PS_DISABLED);
     /* Always the short timeout: it only matters while PS is enabled (disabled
      * mode holds the UMAC waker and keeps the bus awake anyway), and a long
      * value pins the host bus-activity deadline hours out, which then delays
      * any later runtime PS enable until that stale deadline expires. */
-    (void)mmwlan_set_dynamic_ps_timeout(100U);
+    (void)mmwlan_set_dynamic_ps_timeout(EDGEZ_DEVICE_DRIVER ? 13U : 100U);
     (void)halow_apply_halow_hw_config_locked();
     halow_apply_sta_mac_policy();
     halow_mmwlan_booted = 1;
@@ -1924,9 +1938,9 @@ int mm_halow_netif_up(void)
                  halow_netif_cfg.halow_cfg.country_code,
                  halow_netif_cfg.halow_cfg.tx_power_dbm);
 
-    (void)mmwlan_set_power_save_mode(halow_netif_cfg.halow_cfg.ps_mode ? MMWLAN_PS_ENABLED : MMWLAN_PS_DISABLED);
+    (void)mmwlan_set_power_save_mode((EDGEZ_DEVICE_DRIVER || halow_netif_cfg.halow_cfg.ps_mode) ? MMWLAN_PS_ENABLED : MMWLAN_PS_DISABLED);
     /* See boot path: always the short timeout, never a long "disable" value. */
-    (void)mmwlan_set_dynamic_ps_timeout(100U);
+    (void)mmwlan_set_dynamic_ps_timeout(EDGEZ_DEVICE_DRIVER ? 13U : 100U);
     (void)halow_apply_halow_hw_config_locked();
 
     /*
@@ -1940,6 +1954,10 @@ int mm_halow_netif_up(void)
     }
 #endif
 
+#if EDGEZ_DEVICE_DRIVER
+    /* LI is advertised at association; AP must separately advertise DTIM=10. */
+    if (mmwlan_set_listen_interval(10) != MMWLAN_SUCCESS) return -1;
+#endif
     status = mmwlan_sta_enable(&sta_args, mm_halow_sta_status_callback);
     if (status != MMWLAN_SUCCESS) {
         if (status == MMWLAN_UNAVAILABLE) {
@@ -2478,11 +2496,57 @@ int mm_halow_set_power_save(uint8_t enable)
     /* Always the short timeout regardless of the mode: a long value here pins
      * the host bus-activity deadline hours out (it is max-only in the SDK) and
      * the next PS enable would stay awake until that stale deadline expires. */
-    (void)mmwlan_set_dynamic_ps_timeout(100U);
+    (void)mmwlan_set_dynamic_ps_timeout(EDGEZ_DEVICE_DRIVER ? 13U : 100U);
     osMutexRelease(halow_mutex);
 
     return (status == MMWLAN_SUCCESS) ? 0 : -1;
 }
+
+#if EDGEZ_DEVICE_DRIVER
+static netif_linkoutput_fn wnm_saved_output;
+static err_t wnm_block_tx(struct netif *nif, struct pbuf *p)
+{
+    (void)nif; (void)p;
+    return ERR_IF;
+}
+int mm_halow_wnm_sleep(uint8_t enable)
+{
+    if (!halow_mutex) return enable ? -ENODEV : 0;
+    osMutexAcquire(halow_mutex, osWaitForever);
+    struct mmwlan_set_wnm_sleep_enabled_args args = MMWLAN_SET_WNM_SLEEP_ENABLED_ARGS_INIT;
+    args.wnm_sleep_enabled = enable != 0;
+    args.chip_powerdown_enabled = true;
+    int rc = 0;
+    if (enable) {
+        if (wnm_netif || halow_scan_in_progress || halow_dpp_active) { rc = -EBUSY; goto out; }
+        if (!halow_mmwlan_booted || mmwlan_get_sta_state() != MMWLAN_STA_CONNECTED) { rc = -ENETDOWN; goto out; }
+        struct netif *nif = mmipal_get_lwip_netif();
+        if (!nif) { rc = -ENODEV; goto out; }
+        rc = mmwlan_set_power_save_mode(MMWLAN_PS_ENABLED);
+        if (rc) goto out;
+        rc = mmwlan_set_dynamic_ps_timeout(13);
+        if (rc) goto out;
+        LOCK_TCPIP_CORE();
+        wnm_netif = nif; wnm_saved_output = nif->linkoutput;
+        nif->linkoutput = wnm_block_tx;
+        UNLOCK_TCPIP_CORE();
+        rc = mmwlan_set_wnm_sleep_enabled_ext(&args);
+        if (!rc) goto out;
+    } else if (wnm_netif) {
+        rc = mmwlan_set_wnm_sleep_enabled_ext(&args);
+    }
+    /* Entry rejection and every exit restore IP, including AP timeout. */
+    if (wnm_netif) {
+        LOCK_TCPIP_CORE();
+        wnm_netif->linkoutput = wnm_saved_output;
+        wnm_netif = NULL;
+        UNLOCK_TCPIP_CORE();
+    }
+out:
+    osMutexRelease(halow_mutex);
+    return rc;
+}
+#endif
 
 int mm_halow_set_scan_config(uint32_t dwell_ms, uint8_t ndp_probe_enabled)
 {
@@ -3012,6 +3076,14 @@ int mm_halow_netif_ctrl(const char *if_name, netif_cmd_t cmd, void *param)
         return -1;
     }
 
+#if EDGEZ_DEVICE_DRIVER
+    if (halow_mutex && cmd != NETIF_CMD_STATE) {
+        osMutexAcquire(halow_mutex, osWaitForever);
+        int sleeping = wnm_netif != NULL;
+        osMutexRelease(halow_mutex);
+        if (sleeping) return -EBUSY;
+    }
+#endif
     switch (cmd) {
     case NETIF_CMD_CFG:
         ret = mm_halow_netif_config((netif_config_t *)param);

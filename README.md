@@ -14,6 +14,9 @@
 
 ---
 
+An opt-in STM32 port of the EdgeZ device-driver camera, DTIM10 and timed WNM
+profile is documented in [EDGEZ_DEVICE_DRIVER.md](Docs/EDGEZ_DEVICE_DRIVER.md).
+
 ## 📋 Contents
 
 - [Hardware](#-hardware)

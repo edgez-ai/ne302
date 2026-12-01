@@ -608,6 +608,9 @@ aicam_result_t service_init(void)
     for (uint32_t i = 0; i < g_service_mgr.module_count; i++) {
         service_module_t *module = &g_service_mgr.modules[i];
 
+#if EDGEZ_DEVICE_DRIVER
+        if (strcmp(module->name, "device_service") && strcmp(module->name, "communication_service")) continue;
+#endif
         /* Low-power essential-only wake (RTC/PIR/Button-short/...): skip the
          * init of services flagged skip_init_in_low_power. web_service is the
          * main one — its init reads the ~88KB web asset.bin from flash into
@@ -670,6 +673,11 @@ aicam_result_t service_start(void)
     aicam_bool_t essential_only = system_service_requires_only_essential_services(current_wakeup_source);
     aicam_bool_t skip_network_services =
         (current_power_mode == POWER_MODE_LOW_POWER) && essential_only && !need_network;
+#if EDGEZ_DEVICE_DRIVER
+    current_power_mode = POWER_MODE_FULL_SPEED;
+    skip_network_services = AICAM_FALSE;
+    essential_only = AICAM_FALSE;
+#endif
     g_network_services_skipped = skip_network_services;   /* read by system_service at sleep time */
     LOG_SVC_INFO("Starting Service Layer (network needed: %s, essential_only: %d, skip: %s)...",
                 need_network ? "YES" : "NO",
@@ -706,6 +714,10 @@ aicam_result_t service_start(void)
             continue;
         }
 
+#if EDGEZ_DEVICE_DRIVER
+        /* Dedicated camera node: no streaming/upload/system power-off tasks. */
+        if (strcmp(module->name, "device_service") && strcmp(module->name, "communication_service")) continue;
+#endif
         // Low power mode: only start essential services unless wakeup source requires all services
         if (current_power_mode == POWER_MODE_LOW_POWER && system_service_requires_only_essential_services(current_wakeup_source)) {
             if (!module->required_in_low_power) {

@@ -283,6 +283,9 @@ static void wnm_sleep_fsm_active_exit(struct wnm_sleep_fsm_instance *inst,
         const char *country_code = umac_regdb_get_country_code(umacd);
         MMOSAL_ASSERT(mmdrv_init(NULL, country_code) == MMWLAN_SUCCESS);
         umac_connection_handle_hw_restarted(umacd);
+        /* Restore runs while the FSM is ACTIVE and re-enables chip WNM.
+         * Clear it before unpausing traffic on the restored association. */
+        (void)mmdrv_set_chip_wnm_sleep_enabled(sta_vif_id, false);
         umac_config_set_chip_powerdown_enabled(umacd, false);
     }
     else

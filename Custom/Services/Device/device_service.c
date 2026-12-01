@@ -983,8 +983,10 @@ aicam_result_t device_service_start(void)
     g_device_service.storage_initialized = AICAM_TRUE;
     LOG_SVC_INFO("Storage management initialized using sd_get_disk_info interface");
     
-    // Find and initialize camera device
+    // The EdgeZ profile owns the sensor only during an explicit Capture.
+#if !EDGEZ_DEVICE_DRIVER
     device_service_camera_start();
+#endif
 
     // Find and initialize jpeg device
     g_device_service.jpeg_device = device_find_pattern(JPEG_DEVICE_NAME, DEV_TYPE_VIDEO);

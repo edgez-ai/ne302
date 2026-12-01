@@ -388,6 +388,13 @@ void StartMainTask(void *argument)
 
     // printf("[MAIN] All systems initialized successfully\r\n");
 
+#if EDGEZ_DEVICE_DRIVER
+    /* Timed WNM retains N6 RAM/association; never enter the appliance's U0
+     * power-off/capture scheduler in this dedicated camera-node profile. */
+    wdg_task_change_priority(osPriorityNormal);
+    for (;;) osDelay(osKernelGetTickFreq());
+#endif
+
     // Step 6: Process wakeup event
     // step_start_time_ms = rtc_get_uptime_ms();
     // printf("[MAIN] Processing wakeup event...\r\n");

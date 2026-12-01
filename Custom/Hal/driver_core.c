@@ -37,7 +37,7 @@ extern void NPUCache_config();
 
 bool driver_core_init(void)
 {
-#ifdef QUICK_SNAPSHOT_CARE_WAKEUP_FLAG_MASK
+#if defined(QUICK_SNAPSHOT_CARE_WAKEUP_FLAG_MASK) && !EDGEZ_DEVICE_DRIVER
     uint32_t wakeup_flag = 0;
 #endif
 
@@ -55,6 +55,7 @@ bool driver_core_init(void)
 #if !defined(POWER_MODULE_TEST) || !POWER_MODULE_TEST
     camera_register();
     jpegc_register();
+#if !EDGEZ_DEVICE_DRIVER
     draw_register();
     NPURam_enable();
     NPUCache_config();
@@ -69,6 +70,7 @@ bool driver_core_init(void)
     }
 #endif
     enc_register();
+#endif /* !EDGEZ_DEVICE_DRIVER */
 #else
     netif_manager_register();
 #endif

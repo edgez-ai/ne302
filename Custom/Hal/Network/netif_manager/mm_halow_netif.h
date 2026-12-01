@@ -71,6 +71,10 @@ int mm_halow_get_regdomain_max_tx_dbm(const char *country_code);
 int mm_halow_set_rate_override(int8_t mcs, int8_t bw_mhz, int8_t gi);
 int mm_halow_print_rate_override(void);
 int mm_halow_set_power_save(uint8_t enable);
+#if EDGEZ_DEVICE_DRIVER
+/* Thread context only; preserve association and gate all IP TX while asleep. */
+int mm_halow_wnm_sleep(uint8_t enable);
+#endif
 int mm_halow_set_scan_config(uint32_t dwell_ms, uint8_t ndp_probe_enabled);
 int mm_halow_print_version(void);
 /**

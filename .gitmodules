@@ -1,0 +1,4 @@
+[submodule "Custom/Common/Lib/wakaama"]
+	path = Custom/Common/Lib/wakaama
+	url = https://github.com/edgez-ai/wakaama.git
+	branch = codex/multi-chip-device-ports

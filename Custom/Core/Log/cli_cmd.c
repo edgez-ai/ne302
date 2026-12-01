@@ -1,4 +1,7 @@
 #include "cli_cmd.h"
+#if EDGEZ_DEVICE_DRIVER
+#include "edgez_device.h"
+#endif
 #include "debug.h"
 #include "generic_file.h"
 #include "lfs.h"
@@ -1227,6 +1230,9 @@ debug_cmd_reg_t file_cmd_table[] = {
     {"standby", "standby mode", standby_cmd},
     {"config_show", "Show current configuration", config_show_cmd},
     {"config_set", "Set configuration value. config_set <key> <value>", config_set_cmd},
+#if EDGEZ_DEVICE_DRIVER
+    {"edgez", "EdgeZ LwM2M: start <server IPv4> <endpoint> | stop", edgez_device_cmd},
+#endif
     {"version", "Show system version", version_cmd},
     {"echo", "Echo command for testing", echo_cmd},
     // {"mkdir", "Create directory",         mkdir_cmd},

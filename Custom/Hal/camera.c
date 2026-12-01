@@ -1368,6 +1368,10 @@ static void cameraProcess(void *argument)
     // printf("camera init end, %lu ms\r\n", HAL_GetTick());
     if(ret != CMW_ERROR_NONE){
         pwr_manager_release(camera->pwr_handle);
+#if EDGEZ_DEVICE_DRIVER
+        camera->pwr_handle = 0;
+        osSemaphoreRelease(camera->sem_init);
+#endif
         LOG_DRV_ERROR("camera init failed \r\n");
         osThreadExit();
         return;
@@ -2021,10 +2025,14 @@ static int camera_deinit(void *priv)
 {
     camera_t *camera = (camera_t *)priv;
 
+#if EDGEZ_DEVICE_DRIVER
+    if (camera->is_init) CMW_CAMERA_DeInit();
+#else
     if (camera->is_init == false) {
         return AICAM_OK;
     }
     CMW_CAMERA_DeInit();
+#endif
     camera->is_init = false;
     osDelay(CAMERA_DEINIT_DELAY_MS);
     if (camera->camera_processId != NULL) {
@@ -2179,10 +2187,42 @@ static void camera_cmd_register(void)
     debug_cmdline_register(camera_cmd_table, sizeof(camera_cmd_table) / sizeof(camera_cmd_table[0]));
 }
 
+#if EDGEZ_DEVICE_DRIVER
+static int camera_edgez_register_init(void *priv)
+{
+    (void)priv;
+    return AICAM_OK;
+}
+int camera_edgez_power_on(void)
+{
+    if (g_camera.is_init) return AICAM_ERROR_BUSY;
+    if (camera_init(&g_camera)) return AICAM_ERROR;
+    if (osSemaphoreAcquire(g_camera.sem_init, 5000) != osOK || !g_camera.is_init) {
+        if (g_camera.camera_processId) {
+            osThreadTerminate(g_camera.camera_processId);
+            g_camera.camera_processId = NULL;
+        }
+        /* camera_deinit releases partial allocations as well in this profile. */
+        (void)camera_deinit(&g_camera);
+        return AICAM_ERROR_IO;
+    }
+    return AICAM_OK;
+}
+int camera_edgez_power_off(void)
+{
+    if (g_camera.is_init) (void)camera_stop(&g_camera);
+    return camera_deinit(&g_camera);
+}
+#endif
+
 int camera_register(void)
 {
     static dev_ops_t camera_ops ={
-        .init = camera_init, 
+#if EDGEZ_DEVICE_DRIVER
+        .init = camera_edgez_register_init,
+#else
+        .init = camera_init,
+#endif
         .deinit = camera_deinit, 
         .start = camera_start,
         .stop = camera_stop,
